@@ -186,6 +186,51 @@
               </div>
             </div>
 
+            <!-- Evidence geotag: exact place and time each photo/video was captured -->
+            <div v-if="geoEvidence.length">
+              <div class="flex items-center mb-4">
+                <span class="w-1 h-5 rounded-full bg-[#2952D9] mr-3"></span>
+                <h3 class="text-lg font-semibold text-[#0F1F4D]">Evidence geotag</h3>
+                <span class="ml-2 text-xs text-[#6B7A99]">({{ geoEvidence.length }})</span>
+              </div>
+              <div class="space-y-3">
+                <div
+                  v-for="(e, i) in geoEvidence"
+                  :key="e.id ?? i"
+                  class="bg-[#F0F4FB] rounded-2xl p-4 flex gap-4"
+                >
+                  <img
+                    v-if="e.type !== 'video'"
+                    :src="e.url"
+                    alt="Evidence"
+                    class="w-24 h-24 object-cover rounded-xl cursor-zoom-in bg-white shrink-0"
+                    @click="zoom = e.url"
+                  />
+                  <div
+                    v-else
+                    class="w-24 h-24 rounded-xl bg-[#1A1A2E] text-white text-xs font-semibold flex items-center justify-center shrink-0"
+                  >
+                    Video
+                  </div>
+
+                  <div class="flex-1 min-w-0 space-y-1">
+                    <div class="text-sm font-semibold text-[#0F1F4D] break-words">{{ geoLabel(e) }}</div>
+                    <div class="text-xs text-[#6B7A99]">
+                      {{ Number(e.latitude).toFixed(6) }}, {{ Number(e.longitude).toFixed(6) }}
+                      <template v-if="e.accuracy != null"> · ±{{ Math.round(Number(e.accuracy)) }} m</template>
+                    </div>
+                    <div class="text-xs text-[#6B7A99]">Captured {{ formatDate(e.captured_at) }}</div>
+                    <a
+                      :href="mapsUrl(e)"
+                      target="_blank"
+                      rel="noopener"
+                      class="inline-block text-xs font-semibold text-[#2952D9] hover:underline"
+                    >Open in Google Maps</a>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div v-if="videos.length">
               <div class="flex items-center mb-4">
                 <span class="w-1 h-5 rounded-full bg-[#2952D9] mr-3"></span>
@@ -437,6 +482,33 @@ const LABELS: Record<string, string> = {
 
 const images = computed<string[]>(() => selected.value?.images ?? [])
 const videos = computed<string[]>(() => selected.value?.videos ?? [])
+
+// Photos/videos that carry a geotag saved by the mobile app
+const geoEvidence = computed<any[]>(() => {
+  const list = Array.isArray(selected.value?.evidence) ? selected.value.evidence : []
+  return list.filter(
+    (e: any) =>
+      e?.latitude != null &&
+      e?.longitude != null &&
+      Number.isFinite(Number(e.latitude)) &&
+      Number.isFinite(Number(e.longitude))
+  )
+})
+
+function mapsUrl(e: any) {
+  return `https://www.google.com/maps?q=${Number(e.latitude)},${Number(e.longitude)}`
+}
+
+// Plus Code like "XJ62+2V2" is not a readable address
+function looksLikePlusCode(s: string) {
+  return /^[23456789CFGHJMPQRVWX]{4,8}\+/i.test(s.trim())
+}
+
+function geoLabel(e: any) {
+  const addr = String(e?.address ?? '').trim()
+  if (addr && !looksLikePlusCode(addr)) return addr
+  return selected.value?.location || 'Address unavailable'
+}
 
 // Signature source: URL, data URI, or raw base64
 function toSrc(raw: string) {

@@ -215,6 +215,50 @@
                 </div>
               </div>
 
+              <!-- Evidence geotag: exact place and time each photo/video was captured -->
+              <div v-if="geoEvidence.length">
+                <div class="flex items-center mb-4">
+                  <span class="w-1 h-5 rounded-full bg-[#2952D9] mr-3"></span>
+                  <h3 class="text-lg font-semibold text-[#0F1F4D]">Evidence geotag</h3>
+                  <span class="ml-2 text-xs text-[#6B7A99]">({{ geoEvidence.length }})</span>
+                </div>
+                <div class="space-y-3">
+                  <div
+                    v-for="(e, i) in geoEvidence"
+                    :key="e.id ?? i"
+                    class="bg-[#F0F4FB] rounded-2xl p-4 flex gap-4"
+                  >
+                    <img
+                      v-if="e.type !== 'video'"
+                      :src="e.url"
+                      alt="Evidence"
+                      class="w-24 h-24 object-cover rounded-xl bg-white shrink-0"
+                    />
+                    <div
+                      v-else
+                      class="w-24 h-24 rounded-xl bg-[#1A1A2E] text-white text-xs font-semibold flex items-center justify-center shrink-0"
+                    >
+                      Video
+                    </div>
+
+                    <div class="flex-1 min-w-0 space-y-1">
+                      <div class="text-sm font-semibold text-[#0F1F4D] break-words">{{ geoLabel(e) }}</div>
+                      <div class="text-xs text-[#6B7A99]">
+                        {{ Number(e.latitude).toFixed(6) }}, {{ Number(e.longitude).toFixed(6) }}
+                        <template v-if="e.accuracy != null"> · ±{{ Math.round(Number(e.accuracy)) }} m</template>
+                      </div>
+                      <div class="text-xs text-[#6B7A99]">Captured {{ formatCaptured(e.captured_at) }}</div>
+                      <a
+                        :href="mapsUrl(e)"
+                        target="_blank"
+                        rel="noopener"
+                        class="inline-block text-xs font-semibold text-[#2952D9] hover:underline"
+                      >Open in Google Maps</a>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <div v-if="evidenceVideos.length">
                 <div class="flex items-center mb-4">
                   <span class="w-1 h-5 rounded-full bg-[#2952D9] mr-3"></span>
@@ -483,6 +527,8 @@ function toRecord(t: any) {
     enforcerSignature: t.enforcer_signature || t.signature || '',
     images: t.images ?? [],
     videos: t.videos ?? [],
+    // photos/videos with the geotag saved by the mobile app
+    evidence: t.evidence ?? [],
   }
 }
 
@@ -560,6 +606,43 @@ watch(totalPages, (t) => {
 const evidenceImages = computed<string[]>(() => record.value?.images ?? [])
 const evidenceVideos = computed<string[]>(() => record.value?.videos ?? [])
 
+// Photos/videos that carry a geotag saved by the mobile app
+const geoEvidence = computed<any[]>(() => {
+  const list = Array.isArray(record.value?.evidence) ? record.value.evidence : []
+  return list.filter(
+    (e: any) =>
+      e?.latitude != null &&
+      e?.longitude != null &&
+      Number.isFinite(Number(e.latitude)) &&
+      Number.isFinite(Number(e.longitude))
+  )
+})
+
+function mapsUrl(e: any) {
+  return `https://www.google.com/maps?q=${Number(e.latitude)},${Number(e.longitude)}`
+}
+
+// Plus Code like "XJ62+2V2" is not a readable address
+function looksLikePlusCode(s: string) {
+  return /^[23456789CFGHJMPQRVWX]{4,8}\+/i.test(s.trim())
+}
+
+function geoLabel(e: any) {
+  const addr = String(e?.address ?? '').trim()
+  if (addr && !looksLikePlusCode(addr)) return addr
+  return record.value?.location || 'Address unavailable'
+}
+
+function formatCaptured(value: any) {
+  if (!value) return 'N/A'
+  const d = new Date(value)
+  if (isNaN(d.getTime())) return String(value)
+  return d.toLocaleString('en-US', {
+    month: 'short', day: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  })
+}
+
 // Violator signature: URL, data URI, or raw base64
 const violatorSignatureSrc = computed<string>(() => {
   const raw: string = record.value?.violatorSignature ?? ''
@@ -632,6 +715,7 @@ async function markPaid() {
       enforcerSignature: prev.enforcerSignature,
       images: prev.images,
       videos: prev.videos,
+      evidence: prev.evidence,
     }
     // Keep the ticket in the list but flip it to Paid so it moves to History
     allViolations.value = allViolations.value.map((v) =>

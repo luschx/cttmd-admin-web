@@ -62,6 +62,35 @@ export default defineEventHandler(async (event) => {
     return { images: [...new Set(images)], videos: [...new Set(videos)] }
   }
 
+  // Number or null (never 0 for a missing value)
+  const num = (v: any) => {
+    if (v === null || v === undefined || v === '') return null
+    const n = Number(v)
+    return Number.isFinite(n) ? n : null
+  }
+
+  // Photo/video list with the geotag + capture time saved by the mobile app
+  const evidenceList = (t: any) => {
+    const list = Array.isArray(t.evidence) ? t.evidence : []
+    const out: any[] = []
+    for (const e of list) {
+      const url = e?.url ?? e?.file
+      if (!url || typeof url !== 'string') continue
+      const type = String(e.type ?? e.file_type ?? '').toLowerCase()
+      out.push({
+        id: e.id ?? null,
+        url: abs(url),
+        type: type === 'video' || VIDEO_EXT.test(url) ? 'video' : 'photo',
+        latitude: num(e.latitude),
+        longitude: num(e.longitude),
+        accuracy: num(e.accuracy),
+        address: e.address ?? '',
+        captured_at: e.captured_at ?? null,
+      })
+    }
+    return out
+  }
+
   return data.map((raw) => {
 
     const t = withViolatorSignature(raw)
@@ -85,6 +114,7 @@ export default defineEventHandler(async (event) => {
       datetime: date_issued,
       status: STATUS_MAP[String(t.status ?? '').toLowerCase()] ?? 'Unpaid',
       ...media(t),
+      evidence: evidenceList(t),
       officers: enforcer_badge
         ? { name: enforcer_name, officer_code: enforcer_badge }
         : null,

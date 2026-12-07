@@ -222,7 +222,7 @@
         class="fixed inset-0 z-[2000] flex items-center justify-center bg-[#0F1F4D]/40 p-4"
         @click.self="selectedId = null"
       >
-        <div class="w-full max-w-md bg-white rounded-2xl shadow-[0_12px_40px_rgba(15,31,77,0.25)] p-6">
+        <div class="w-full max-w-md max-h-[90vh] overflow-y-auto bg-white rounded-2xl shadow-[0_12px_40px_rgba(15,31,77,0.25)] p-6">
           <div class="flex items-start justify-between mb-5">
             <div>
               <p class="text-xs text-[#6B7A99] mb-1">Violation details</p>
@@ -266,6 +266,30 @@
               </dd>
             </div>
           </dl>
+
+          <!-- Evidence geotag (saved by the mobile app when the photo/video was taken) -->
+          <div v-if="selectedGeo.length" class="mt-5 pt-4 border-t border-[#E8EDF7]">
+            <p class="text-xs text-[#6B7A99] mb-2">Evidence geotag</p>
+            <div class="space-y-2">
+              <div
+                v-for="(e, i) in selectedGeo"
+                :key="e.id ?? i"
+                class="bg-[#F0F4FB] rounded-xl px-3 py-2 text-xs"
+              >
+                <div class="font-semibold text-[#0F1F4D]">{{ geoLabel(e, selected) }}</div>
+                <div class="text-[#6B7A99] mt-0.5">
+                  {{ Number(e.latitude).toFixed(6) }}, {{ Number(e.longitude).toFixed(6) }}
+                  <template v-if="e.captured_at"> · {{ formatDateTime(e.captured_at) }}</template>
+                </div>
+                <a
+                  :href="mapsUrl(e)"
+                  target="_blank"
+                  rel="noopener"
+                  class="inline-block mt-1 font-semibold text-[#2952D9] hover:underline"
+                >Open in Google Maps</a>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </Teleport>
@@ -482,6 +506,35 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Evidence geotags (saved by the mobile app per photo/video)          */
+/* ------------------------------------------------------------------ */
+// Evidence items of a ticket that have real coordinates
+function evidenceGeo(v: any): any[] {
+  const list = Array.isArray(v?.evidence) ? v.evidence : []
+  return list.filter((e: any) => {
+    if (e?.latitude == null || e?.longitude == null) return false
+    return Number.isFinite(Number(e.latitude)) && Number.isFinite(Number(e.longitude))
+  })
+}
+
+const selectedGeo = computed(() => (selected.value ? evidenceGeo(selected.value) : []))
+
+function mapsUrl(e: any) {
+  return `https://www.google.com/maps?q=${Number(e.latitude)},${Number(e.longitude)}`
+}
+
+// Plus Code like "XJ62+2V2" is not a readable address
+function looksLikePlusCode(s: string) {
+  return /^[23456789CFGHJMPQRVWX]{4,8}\+/i.test(s.trim())
+}
+
+function geoLabel(e: any, v: any) {
+  const addr = String(e?.address ?? '').trim()
+  if (addr && !looksLikePlusCode(addr)) return addr
+  return v?.location || 'Address unavailable'
+}
+
+/* ------------------------------------------------------------------ */
 /* Calendar                                                            */
 /* ------------------------------------------------------------------ */
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
@@ -587,6 +640,7 @@ let L: any = null
 let map: any = null
 let markerLayer: any = null
 let lastFitKey = ''
+let lastPinSig = '__init__'
 let geoStopped = false
 
 const geoCache: Record<string, [number, number] | null> = {}
@@ -603,6 +657,7 @@ function directCoords(v: any): [number, number] | null {
   return Number.isFinite(a) && Number.isFinite(b) ? [a, b] : null
 }
 
+// Order: ticket coordinates, then the location text (geocoded). Evidence geotags are handled separately.
 function coordsFor(v: any): [number, number] | null {
   return directCoords(v) ?? geoCache[(v.location ?? '').trim().toLowerCase()] ?? null
 }
@@ -631,7 +686,8 @@ async function runGeoQueue() {
 function queueGeocode(list: any[]) {
   for (const v of list) {
     const key = (v.location ?? '').trim().toLowerCase()
-    if (!key || directCoords(v) || key in geoCache || geoQueue.includes(key)) continue
+    // tickets with a photo geotag don't need the text lookup
+    if (!key || directCoords(v) || evidenceGeo(v).length || key in geoCache || geoQueue.includes(key)) continue
     geoQueue.push(key)
   }
   runGeoQueue()
@@ -660,27 +716,73 @@ async function initMap() {
   renderMarkers()
 }
 
-function renderMarkers() {
-  if (!map || !L) return
-  markerLayer.clearLayers()
+type PinItem = { v: any; e: any | null }
+type Pin = { c: [number, number]; label: string; items: PinItem[] }
 
-  // one pin per location
-  const groups = new Map<string, { c: [number, number]; location: string; items: any[] }>()
-  for (const v of filteredViolations.value) {
-    const c = coordsFor(v)
-    if (!c) continue
-    const key = `${c[0].toFixed(5)},${c[1].toFixed(5)}`
-    const g = groups.get(key)
-    if (g) g.items.push(v)
-    else groups.set(key, { c, location: v.location, items: [v] })
+function popupHtml(g: Pin) {
+  const photo = g.items.find((i) => i.e && i.e.type === 'photo')?.e
+
+  // one line per ticket
+  const seen = new Set<any>()
+  const lines: string[] = []
+  for (const { v, e } of g.items) {
+    if (seen.has(v.id)) continue
+    seen.add(v.id)
+    lines.push(`${esc(v.plate_number)} · ${esc(formatDateTime(e?.captured_at ?? v.datetime))}`)
   }
 
+  return `
+    <div style="min-width:200px;max-width:240px">
+      <b>${esc(g.label)}</b>
+      ${photo ? `<img src="${esc(photo.url)}" alt="Evidence" style="width:100%;height:110px;object-fit:cover;border-radius:8px;margin:8px 0 4px">` : ''}
+      <div style="font-size:12px;color:#3B4A6B;margin-top:4px">${lines.join('<br>')}</div>
+      <a href="https://www.google.com/maps?q=${g.c[0]},${g.c[1]}" target="_blank" rel="noopener"
+         style="display:inline-block;margin-top:6px;font-size:12px;font-weight:600;color:#2952D9">Open in Google Maps</a>
+    </div>`
+}
+
+function renderMarkers() {
+  if (!map || !L) return
+
+  // one pin per exact spot: photo geotags first, ticket location text as fallback
+  const groups = new Map<string, Pin>()
+  const mapped = new Set<any>()
+
+  const addTo = (c: [number, number], label: string, item: PinItem) => {
+    const key = `${c[0].toFixed(5)},${c[1].toFixed(5)}`
+    const g = groups.get(key)
+    if (g) g.items.push(item)
+    else groups.set(key, { c, label, items: [item] })
+    mapped.add(item.v.id)
+  }
+
+  for (const v of filteredViolations.value) {
+    const geo = evidenceGeo(v)
+    if (geo.length) {
+      for (const e of geo) {
+        addTo([Number(e.latitude), Number(e.longitude)], geoLabel(e, v), { v, e })
+      }
+    } else {
+      const c = coordsFor(v)
+      if (c) addTo(c, v.location, { v, e: null })
+    }
+  }
+
+  mappedCount.value = mapped.size
+
+  // skip redrawing when nothing changed, so an open popup is not closed by the 5s refresh
+  const sig = [...groups.entries()]
+    .map(([k, g]) => k + ':' + g.items.map((i) => `${i.v.id}-${i.e?.id ?? 0}`).join(','))
+    .join('|')
+  if (sig === lastPinSig) return
+  lastPinSig = sig
+
+  markerLayer.clearLayers()
   const pts: [number, number][] = []
-  let count = 0
 
   for (const g of groups.values()) {
     pts.push(g.c)
-    count += g.items.length
+    const count = new Set(g.items.map((i) => i.v.id)).size
 
     const icon = L.divIcon({
       className: '',
@@ -691,22 +793,19 @@ function renderMarkers() {
         <div style="width:34px;height:34px;background:#2952D9;border:2px solid #fff;
           border-radius:50% 50% 50% 0;transform:rotate(-45deg);
           box-shadow:0 2px 6px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;">
-          <span style="transform:rotate(45deg);color:#fff;font-weight:700;font-size:13px;">${g.items.length}</span>
+          <span style="transform:rotate(45deg);color:#fff;font-weight:700;font-size:13px;">${count}</span>
         </div>`,
     })
 
     L.marker(g.c, { icon })
-      .bindPopup(
-        `<b>${esc(g.location)}</b><br>${g.items.length} violation${g.items.length === 1 ? '' : 's'} detected`
-      )
+      .bindPopup(popupHtml(g))
       .addTo(markerLayer)
   }
-  mappedCount.value = count
 
   // re-fit only when the selected day changes, not on every 5s poll
   const fitKey = activeDate.value + '|' + (pts.length ? 'y' : 'n')
   if (pts.length && fitKey !== lastFitKey) {
-    map.fitBounds(L.latLngBounds(pts).pad(0.2), { maxZoom: 16 })
+    map.fitBounds(L.latLngBounds(pts).pad(0.2), { maxZoom: 17 })
     lastFitKey = fitKey
   }
 }
