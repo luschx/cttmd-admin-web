@@ -140,7 +140,7 @@
         <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#2952D9]" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
         </svg>
-        <input v-model="search" type="text" placeholder="Search by plate number or location..." class="w-full bg-[#F0F4FB] text-[#0F1F4D] placeholder-[#9AA6C0] rounded-xl pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#2952D9]" />
+        <input v-model="search" type="text" placeholder="Search by plate number, clamp ID or location..." class="w-full bg-[#F0F4FB] text-[#0F1F4D] placeholder-[#9AA6C0] rounded-xl pl-10 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#2952D9]" />
       </div>
 
       <div v-if="loading" class="text-center text-[#9AA6C0] text-sm py-6">Loading...</div>
@@ -153,6 +153,7 @@
         <thead>
           <tr class="text-left text-[#6B7A99] border-b border-[#E8EDF7]">
             <th class="pb-3 font-medium">Plate</th>
+            <th class="pb-3 font-medium">Clamp ID</th>
             <th class="pb-3 font-medium">Location</th>
             <th class="pb-3 font-medium">Time</th>
             <th class="pb-3 font-medium">Status</th>
@@ -170,8 +171,9 @@
             @keydown.enter="selectedId = row.id"
           >
             <td class="py-3 font-semibold text-[#0F1F4D]">{{ row.plate_number }}</td>
+            <td class="py-3">{{ row.clamp_id || '—' }}</td>
             <td class="py-3">{{ row.location }}</td>
-            <td class="py-3">{{ new Date(row.datetime).toLocaleTimeString() }}</td>
+            <td class="py-3">{{ new Date(row.datetime).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) }}</td>
             <td class="py-3">
               <span :class="statusClass(row.status)" class="px-2.5 py-1 rounded-full text-xs font-semibold">
                 {{ row.status }}
@@ -215,6 +217,52 @@
       </div>
     </div>
 
+    <!-- New ticket alert popups (bottom of the screen) -->
+    <Teleport to="body">
+      <TransitionGroup
+        name="alert"
+        tag="div"
+        class="fixed bottom-6 right-6 z-[2100] flex flex-col-reverse gap-3 w-[min(92vw,420px)] pointer-events-none"
+      >
+        <div
+          v-for="a in alerts"
+          :key="a.id"
+          role="alert"
+          class="pointer-events-auto flex items-start gap-3 bg-white rounded-2xl shadow-[0_12px_40px_rgba(15,31,77,0.3)] border-l-4 border-[#2952D9] px-5 py-4 cursor-pointer"
+          @click="openAlert(a)"
+        >
+          <span class="mt-0.5 w-9 h-9 shrink-0 rounded-full bg-[#EAF0FF] text-[#2952D9] flex items-center justify-center">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.7 21a2 2 0 01-3.4 0" />
+            </svg>
+          </span>
+
+          <div class="flex-1 min-w-0">
+            <div class="text-sm font-bold text-[#0F1F4D]">
+              {{ a.count > 1 ? `${a.count} new ticket alerts` : 'New ticket alert' }}
+            </div>
+            <div class="text-sm text-[#3B4A6B] mt-0.5 truncate">
+              <template v-if="a.count === 1">
+                <b class="text-[#0F1F4D]">{{ a.plate }}</b> was detected at {{ a.location }}
+              </template>
+              <template v-else>
+                Latest: <b class="text-[#0F1F4D]">{{ a.plate }}</b> at {{ a.location }}
+              </template>
+            </div>
+            <div class="text-xs text-[#9AA6C0] mt-1">{{ a.time }} · Click to view details</div>
+          </div>
+
+          <button
+            type="button"
+            class="text-[#9AA6C0] hover:text-[#0F1F4D] text-xl leading-none"
+            aria-label="Dismiss alert"
+            @click.stop="dismissAlert(a.id)"
+          >&times;</button>
+        </div>
+      </TransitionGroup>
+    </Teleport>
+
     <!-- Ticket details modal -->
     <Teleport to="body">
       <div
@@ -244,6 +292,10 @@
                   {{ selected.status }}
                 </span>
               </dd>
+            </div>
+            <div class="flex justify-between gap-4">
+              <dt class="text-[#6B7A99]">Clamp ID</dt>
+              <dd class="text-right font-medium text-[#0F1F4D]">{{ selected.clamp_id || '—' }}</dd>
             </div>
             <div class="flex justify-between gap-4">
               <dt class="text-[#6B7A99]">Location</dt>
@@ -277,9 +329,8 @@
                 class="bg-[#F0F4FB] rounded-xl px-3 py-2 text-xs"
               >
                 <div class="font-semibold text-[#0F1F4D]">{{ geoLabel(e, selected) }}</div>
-                <div class="text-[#6B7A99] mt-0.5">
-                  {{ Number(e.latitude).toFixed(6) }}, {{ Number(e.longitude).toFixed(6) }}
-                  <template v-if="e.captured_at"> · {{ formatDateTime(e.captured_at) }}</template>
+                <div v-if="e.captured_at" class="text-[#6B7A99] mt-0.5">
+                  {{ formatDateTime(e.captured_at) }}
                 </div>
                 <a
                   :href="mapsUrl(e)"
@@ -360,12 +411,51 @@ const statCards = computed(() => [
 ])
 
 /* ------------------------------------------------------------------ */
-/* New violation alerts (browser notification + sound)                 */
+/* New violation alerts (in-page popup + browser notification + sound) */
 /* ------------------------------------------------------------------ */
 const SOUND_KEY = 'cttmd-alert-sound'
 const soundEnabled = ref(true)
 const knownIds = new Set<string | number>()
 let firstLoad = true
+
+type AlertItem = { id: number; plate: string; location: string; count: number; time: string; ticketId: string | number | null }
+
+const alerts = ref<AlertItem[]>([])
+const alertTimers = new Map<number, ReturnType<typeof setTimeout>>()
+let alertSeq = 0
+const ALERT_MS = 8000
+const MAX_ALERTS = 3
+
+function dismissAlert(id: number) {
+  const t = alertTimers.get(id)
+  if (t) clearTimeout(t)
+  alertTimers.delete(id)
+  alerts.value = alerts.value.filter((a) => a.id !== id)
+}
+
+function pushAlert(newOnes: any[]) {
+  const v = newOnes[0]
+  const id = ++alertSeq
+  alerts.value = [
+    ...alerts.value,
+    {
+      id,
+      plate: v.plate_number ?? 'Unknown plate',
+      location: v.location || 'Unknown location',
+      count: newOnes.length,
+      time: new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' }),
+      ticketId: newOnes.length === 1 ? v.id : null,
+    },
+  ]
+  // keep only the latest few
+  while (alerts.value.length > MAX_ALERTS) dismissAlert(alerts.value[0]!.id)
+  alertTimers.set(id, setTimeout(() => dismissAlert(id), ALERT_MS))
+}
+
+function openAlert(a: AlertItem) {
+  if (a.ticketId != null) selectedId.value = a.ticketId
+  dismissAlert(a.id)
+}
 
 function toggleSound() {
   soundEnabled.value = !soundEnabled.value
@@ -394,6 +484,8 @@ function playBeep() {
 
 function notifyNew(newOnes: any[]) {
   playBeep()
+  pushAlert(newOnes) // in-page popup, shown regardless of notification permission
+
   if (!('Notification' in window) || Notification.permission !== 'granted') return
   const v = newOnes[0]
   const n = new Notification('New violation detected', {
@@ -450,6 +542,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   clearInterval(timer)
+  alertTimers.forEach((t) => clearTimeout(t))
+  alertTimers.clear()
   geoStopped = true
   map?.remove()
   window.removeEventListener('keydown', onKeydown)
@@ -462,6 +556,7 @@ const filteredViolations = computed(() => {
     .filter(v => belongsToDay(v, activeDate.value))
     .filter(v =>
       v.plate_number.toLowerCase().includes(q) ||
+      (v.clamp_id ?? '').toLowerCase().includes(q) ||
       (v.location ?? '').toLowerCase().includes(q)
     )
     .sort((a, b) => new Date(eventTime(b)).getTime() - new Date(eventTime(a)).getTime())
@@ -497,7 +592,7 @@ const selected = computed(() =>
 function formatDateTime(value: string) {
   return new Date(value).toLocaleString('en-US', {
     year: 'numeric', month: 'short', day: 'numeric',
-    hour: 'numeric', minute: '2-digit', second: '2-digit',
+    hour: 'numeric', minute: '2-digit',
   })
 }
 
@@ -511,10 +606,13 @@ function onKeydown(e: KeyboardEvent) {
 // Evidence items of a ticket that have real coordinates
 function evidenceGeo(v: any): any[] {
   const list = Array.isArray(v?.evidence) ? v.evidence : []
-  return list.filter((e: any) => {
+  const valid = list.filter((e: any) => {
     if (e?.latitude == null || e?.longitude == null) return false
     return Number.isFinite(Number(e.latitude)) && Number.isFinite(Number(e.longitude))
   })
+  // one geotag per ticket: the photo's first, otherwise the video's
+  const best = valid.find((e: any) => e.type === 'photo') ?? valid[0]
+  return best ? [best] : []
 }
 
 const selectedGeo = computed(() => (selected.value ? evidenceGeo(selected.value) : []))
@@ -642,6 +740,7 @@ let markerLayer: any = null
 let lastFitKey = ''
 let lastPinSig = '__init__'
 let geoStopped = false
+const markerByTicket = new Map<string | number, { marker: any; c: [number, number] }>()
 
 const geoCache: Record<string, [number, number] | null> = {}
 const geoQueue: string[] = []
@@ -720,22 +819,25 @@ type PinItem = { v: any; e: any | null }
 type Pin = { c: [number, number]; label: string; items: PinItem[] }
 
 function popupHtml(g: Pin) {
-  const photo = g.items.find((i) => i.e && i.e.type === 'photo')?.e
-
   // one line per ticket
   const seen = new Set<any>()
   const lines: string[] = []
   for (const { v, e } of g.items) {
     if (seen.has(v.id)) continue
     seen.add(v.id)
-    lines.push(`${esc(v.plate_number)} · ${esc(formatDateTime(e?.captured_at ?? v.datetime))}`)
+    lines.push(`<b>${esc(v.plate_number)}</b> · ${esc(formatDateTime(e?.captured_at ?? v.datetime))}`)
   }
+
+  const MAX = 3
+  const shown = lines.slice(0, MAX).join('<br>')
+  const extra = lines.length > MAX
+    ? `<div style="margin-top:4px;color:#6B7A99">+ ${lines.length - MAX} more</div>`
+    : ''
 
   return `
     <div style="min-width:200px;max-width:240px">
       <b>${esc(g.label)}</b>
-      ${photo ? `<img src="${esc(photo.url)}" alt="Evidence" style="width:100%;height:110px;object-fit:cover;border-radius:8px;margin:8px 0 4px">` : ''}
-      <div style="font-size:12px;color:#3B4A6B;margin-top:4px">${lines.join('<br>')}</div>
+      <div style="font-size:12px;color:#3B4A6B;margin-top:6px">${shown}${extra}</div>
       <a href="https://www.google.com/maps?q=${g.c[0]},${g.c[1]}" target="_blank" rel="noopener"
          style="display:inline-block;margin-top:6px;font-size:12px;font-weight:600;color:#2952D9">Open in Google Maps</a>
     </div>`
@@ -778,6 +880,7 @@ function renderMarkers() {
   lastPinSig = sig
 
   markerLayer.clearLayers()
+  markerByTicket.clear()
   const pts: [number, number][] = []
 
   for (const g of groups.values()) {
@@ -797,9 +900,13 @@ function renderMarkers() {
         </div>`,
     })
 
-    L.marker(g.c, { icon })
+    const marker = L.marker(g.c, { icon })
       .bindPopup(popupHtml(g))
       .addTo(markerLayer)
+
+    for (const it of g.items) {
+      if (!markerByTicket.has(it.v.id)) markerByTicket.set(it.v.id, { marker, c: g.c })
+    }
   }
 
   // re-fit only when the selected day changes, not on every 5s poll
@@ -815,4 +922,25 @@ watch(filteredViolations, (list) => {
   renderMarkers()
 })
 watch(geoVersion, renderMarkers)
+
+// click a ticket -> fly the map to its pin and open the popup
+function focusTicket(id: string | number | null) {
+  if (id == null || !map) return
+  const hit = markerByTicket.get(id)
+  if (!hit) return
+
+  mapEl.value?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+
+  const alreadyThere = map.getZoom() === 17 && map.distance(map.getCenter(), hit.c) < 1
+  if (alreadyThere) {
+    hit.marker.openPopup()
+  } else {
+    map.once('moveend', () => hit.marker.openPopup())
+    map.flyTo(hit.c, 17, { duration: 0.8 })
+  }
+}
+
+watch(selectedId, focusTicket)
 </script>
+
+<style scoped src="~/assets/css/dashboard-alert.css"></style>

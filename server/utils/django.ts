@@ -18,6 +18,8 @@ export async function djangoFetch<T = any>(
       headers: { ...(options.headers || {}), Authorization: `Token ${token}` },
     })
   } catch (err: any) {
+    console.error('[django]', path, config.djangoBaseUrl, err?.statusCode, err?.data ?? err?.message)
+
     const d = err?.data
     const msg =
       d?.error ||

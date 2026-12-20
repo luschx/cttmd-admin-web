@@ -7,10 +7,10 @@
       </div>
     </div>
 
-    <div class="space-y-5 max-w-3xl">
+    <div class="grid grid-cols-1 lg:grid-cols-5 gap-5 items-start">
 
       <!-- ============ ADMIN PROFILE ============ -->
-      <div class="bg-white rounded-2xl shadow-[0_4px_16px_rgba(15,31,77,0.06)] p-6">
+      <div class="lg:col-span-3 bg-white rounded-2xl shadow-[0_4px_16px_rgba(15,31,77,0.06)] p-6">
         <div class="flex items-center mb-5">
           <span class="w-1 h-5 rounded-full bg-[#2952D9] mr-3"></span>
           <h2 class="text-lg font-semibold text-[#0F1F4D]">Admin profile</h2>
@@ -65,12 +65,6 @@
             <input v-model.trim="profile.address" type="text" placeholder="Street, Barangay, City / Municipality" :class="inputClass" />
           </div>
 
-          <div>
-            <label class="block text-sm font-semibold text-[#0F1F4D] mb-1">Bio</label>
-            <textarea v-model.trim="profile.bio" rows="3" maxlength="200" placeholder="Short description (optional)" :class="inputClass"></textarea>
-            <div class="text-[11px] text-[#9AA6C0] text-right mt-1">{{ profile.bio.length }}/200</div>
-          </div>
-
           <p v-if="profileError" class="text-sm text-[#E5484D] bg-[#FDECEC] rounded-xl px-4 py-2">{{ profileError }}</p>
           <p v-if="profileSaved" class="text-sm text-[#1F9D55] bg-[#DCF5E4] rounded-xl px-4 py-2">Profile updated successfully.</p>
 
@@ -86,7 +80,7 @@
       </div>
 
       <!-- ============ CHANGE PASSWORD ============ -->
-      <div class="bg-white rounded-2xl shadow-[0_4px_16px_rgba(15,31,77,0.06)] p-6">
+      <div class="lg:col-span-2 bg-white rounded-2xl shadow-[0_4px_16px_rgba(15,31,77,0.06)] p-6">
         <div class="flex items-center mb-5">
           <span class="w-1 h-5 rounded-full bg-[#2952D9] mr-3"></span>
           <h2 class="text-lg font-semibold text-[#0F1F4D]">Change password</h2>
@@ -103,7 +97,7 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="space-y-4">
             <div>
               <label class="block text-sm font-semibold text-[#0F1F4D] mb-1">New password</label>
               <div class="relative">
@@ -147,41 +141,6 @@
           </button>
         </form>
       </div>
-
-      <!-- ============ PREFERENCES ============ -->
-      <div class="bg-white rounded-2xl shadow-[0_4px_16px_rgba(15,31,77,0.06)] p-6">
-        <div class="flex items-center mb-5">
-          <span class="w-1 h-5 rounded-full bg-[#2952D9] mr-3"></span>
-          <h2 class="text-lg font-semibold text-[#0F1F4D]">Preferences</h2>
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div>
-            <label class="block text-sm font-semibold text-[#0F1F4D] mb-1">Rows per page</label>
-            <select v-model.number="prefs.rowsPerPage" :class="inputClass">
-              <option :value="10">10</option>
-              <option :value="25">25</option>
-              <option :value="50">50</option>
-              <option :value="100">100</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-sm font-semibold text-[#0F1F4D] mb-1">Date format</label>
-            <select v-model="prefs.dateFormat" :class="inputClass">
-              <option value="MM/DD/YYYY">MM/DD/YYYY</option>
-              <option value="DD/MM/YYYY">DD/MM/YYYY</option>
-              <option value="YYYY-MM-DD">YYYY-MM-DD</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-sm font-semibold text-[#0F1F4D] mb-1">Time zone</label>
-            <select v-model="prefs.timezone" :class="inputClass">
-              <option value="Asia/Manila">Asia/Manila (PHT)</option>
-              <option value="UTC">UTC</option>
-            </select>
-          </div>
-        </div>
-        <p class="text-[11px] text-[#9AA6C0] mt-3">Preferences are saved automatically in this browser.</p>
-      </div>
     </div>
   </div>
 </template>
@@ -201,7 +160,6 @@ const profile = reactive({
   position: '',
   office: '',
   address: '',
-  bio: '',
 })
 const savedSnapshot = ref('')
 const savingProfile = ref(false)
@@ -215,7 +173,6 @@ function fillFromStore() {
   profile.position = store.position
   profile.office = store.office
   profile.address = store.address
-  profile.bio = store.bio
   savedSnapshot.value = JSON.stringify(profile)
 }
 
@@ -229,12 +186,11 @@ const initials = computed(() =>
 )
 
 function apiError(e: any, fallback: string) {
+  const d = e?.data
+  const message = [d?.data?.error, d?.error, d?.detail, d?.statusMessage, d?.message, e?.statusMessage]
+    .find((v) => typeof v === 'string' && v)
   const code = e?.statusCode || e?.status
-  return (
-    e?.data?.error ||
-    e?.data?.detail ||
-    (code ? `${fallback} (HTTP ${code})` : `${fallback} (${e?.message || 'network error'})`)
-  )
+  return code ? `${message || fallback} (HTTP ${code})` : message || fallback
 }
 
 async function onAvatarChange(e: Event) {
@@ -290,7 +246,6 @@ async function saveProfile() {
       position: profile.position,
       office: profile.office,
       address: profile.address,
-      bio: profile.bio,
     })
     fillFromStore()
     profileSaved.value = true
@@ -332,33 +287,25 @@ async function savePassword() {
   pwSaved.value = false
 
   if (!pw.current) return (pwError.value = 'Enter your current password.')
-  if (!rules.value.length || !rules.value.mixed || !rules.value.number)
-    return (pwError.value = 'New password must be 8+ characters with upper/lowercase letters and a number.')
+  if (!Object.values(rules.value).every(Boolean))
+    return (pwError.value = 'New password must meet all the requirements listed.')
   if (pw.next === pw.current) return (pwError.value = 'New password must be different from the current one.')
   if (pw.next !== pw.confirm) return (pwError.value = 'New passwords do not match.')
 
   savingPw.value = true
   try {
-    // TODO: connect to backend, e.g.
-    // await $fetch('/api/auth/change-password', {
-    //   method: 'POST',
-    //   body: { current_password: pw.current, new_password: pw.next },
-    // })
+    await $fetch('/api/auth/change-password', {
+      method: 'POST',
+      body: { current_password: pw.current, new_password: pw.next },
+    })
     pwSaved.value = true
     pw.current = pw.next = pw.confirm = ''
     setTimeout(() => (pwSaved.value = false), 4000)
   } catch (error: any) {
-    pwError.value = error?.data?.statusMessage || 'Failed to change password. Check your current password.'
+    pwError.value = apiError(error, 'Failed to change password.')
   }
   savingPw.value = false
 }
-
-// ---------------- Preferences (saved in this browser) ----------------
-const prefs = reactive({
-  rowsPerPage: 10,
-  dateFormat: 'MM/DD/YYYY',
-  timezone: 'Asia/Manila',
-})
 
 onMounted(async () => {
   if (!store.loaded) {
@@ -369,20 +316,5 @@ onMounted(async () => {
     }
   }
   fillFromStore()
-
-  try {
-    const saved = JSON.parse(localStorage.getItem('cttmd-settings') || '{}')
-    if (saved.prefs) Object.assign(prefs, saved.prefs)
-  } catch {}
 })
-
-watch(
-  prefs,
-  () => {
-    try {
-      localStorage.setItem('cttmd-settings', JSON.stringify({ prefs: { ...prefs } }))
-    } catch {}
-  },
-  { deep: true }
-)
 </script>

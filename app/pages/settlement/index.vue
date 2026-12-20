@@ -45,7 +45,7 @@
       <input
         v-model="search"
         type="text"
-        placeholder="Search transaction code, plate or location..."
+        placeholder="Search transaction code, plate, clamp ID or location..."
         class="w-full bg-white text-[#0F1F4D] placeholder-[#9AA6C0] rounded-xl px-4 py-3 text-sm shadow-[0_4px_16px_rgba(15,31,77,0.06)] focus:outline-none focus:ring-2 focus:ring-[#2952D9]"
       />
     </div>
@@ -61,6 +61,7 @@
             <tr class="text-left text-[#6B7A99] border-b border-[#E8EDF7]">
               <th class="px-6 py-4 font-medium">Transaction</th>
               <th class="px-6 py-4 font-medium">Plate</th>
+              <th class="px-6 py-4 font-medium">Clamp ID</th>
               <th class="px-6 py-4 font-medium">Violation</th>
               <th class="px-6 py-4 font-medium">Location</th>
               <th class="px-6 py-4 font-medium">{{ showHistory ? 'Date paid' : 'Date' }}</th>
@@ -77,6 +78,7 @@
             >
               <td class="px-6 py-4 text-[#2952D9] font-medium">{{ row.transaction_code ?? '—' }}</td>
               <td class="px-6 py-4 font-semibold text-[#0F1F4D]">{{ row.plate_number }}</td>
+              <td class="px-6 py-4">{{ row.clamp_id || '—' }}</td>
               <td class="px-6 py-4">{{ row.violation }}</td>
               <td class="px-6 py-4">{{ row.location }}</td>
               <td class="px-6 py-4">{{ showHistory ? (row.date_paid ?? row.datetime) : row.datetime }}</td>
@@ -184,6 +186,7 @@
                   <h3 class="text-xs font-semibold text-[#6B7A99] uppercase tracking-wider mb-4">Vehicle Details</h3>
                   <div class="space-y-3 text-sm">
                     <div class="flex justify-between gap-4"><span class="text-[#6B7A99]">Plate Number</span><span class="font-semibold text-[#0F1F4D]">{{ record.plate }}</span></div>
+                    <div class="flex justify-between gap-4"><span class="text-[#6B7A99]">Clamp ID</span><span class="font-semibold text-[#0F1F4D]">{{ record.clampId }}</span></div>
                     <div class="flex justify-between gap-4"><span class="text-[#6B7A99]">Vehicle</span><span class="font-semibold text-[#0F1F4D]">{{ record.vehicle }}</span></div>
                     <div class="flex justify-between gap-4"><span class="text-[#6B7A99]">Violation</span><span class="font-semibold text-[#E5484D]">{{ record.violation }}</span></div>
                     <div class="flex justify-between gap-4"><span class="text-[#6B7A99]">Fine</span><span class="font-semibold text-[#0F1F4D]">₱{{ record.fine }}</span></div>
@@ -205,110 +208,89 @@
                 </div>
               </div>
 
+              <!-- Proof images (click to zoom) -->
               <div v-if="evidenceImages.length">
                 <div class="flex items-center mb-4">
                   <span class="w-1 h-5 rounded-full bg-[#2952D9] mr-3"></span>
                   <h3 class="text-lg font-semibold text-[#0F1F4D]">Proof images</h3>
+                  <span class="ml-2 text-xs text-[#6B7A99]">({{ evidenceImages.length }})</span>
                 </div>
                 <div class="grid grid-cols-3 gap-3">
-                  <img v-for="(src, i) in evidenceImages" :key="i" :src="src" alt="Proof" class="w-full h-32 object-cover rounded-2xl bg-[#F0F4FB]" />
+                  <img
+                    v-for="(src, i) in evidenceImages"
+                    :key="i"
+                    :src="src"
+                    alt="Proof"
+                    class="w-full h-32 object-cover rounded-2xl bg-[#F0F4FB] cursor-zoom-in hover:opacity-90 transition"
+                    @click="zoomImage = src"
+                  />
                 </div>
               </div>
 
-              <!-- Evidence geotag: exact place and time each photo/video was captured -->
-              <div v-if="geoEvidence.length">
-                <div class="flex items-center mb-4">
-                  <span class="w-1 h-5 rounded-full bg-[#2952D9] mr-3"></span>
-                  <h3 class="text-lg font-semibold text-[#0F1F4D]">Evidence geotag</h3>
-                  <span class="ml-2 text-xs text-[#6B7A99]">({{ geoEvidence.length }})</span>
-                </div>
-                <div class="space-y-3">
-                  <div
-                    v-for="(e, i) in geoEvidence"
-                    :key="e.id ?? i"
-                    class="bg-[#F0F4FB] rounded-2xl p-4 flex gap-4"
-                  >
-                    <img
-                      v-if="e.type !== 'video'"
-                      :src="e.url"
-                      alt="Evidence"
-                      class="w-24 h-24 object-cover rounded-xl bg-white shrink-0"
-                    />
-                    <div
-                      v-else
-                      class="w-24 h-24 rounded-xl bg-[#1A1A2E] text-white text-xs font-semibold flex items-center justify-center shrink-0"
-                    >
-                      Video
-                    </div>
-
-                    <div class="flex-1 min-w-0 space-y-1">
-                      <div class="text-sm font-semibold text-[#0F1F4D] break-words">{{ geoLabel(e) }}</div>
-                      <div class="text-xs text-[#6B7A99]">
-                        {{ Number(e.latitude).toFixed(6) }}, {{ Number(e.longitude).toFixed(6) }}
-                        <template v-if="e.accuracy != null"> · ±{{ Math.round(Number(e.accuracy)) }} m</template>
-                      </div>
-                      <div class="text-xs text-[#6B7A99]">Captured {{ formatCaptured(e.captured_at) }}</div>
-                      <a
-                        :href="mapsUrl(e)"
-                        target="_blank"
-                        rel="noopener"
-                        class="inline-block text-xs font-semibold text-[#2952D9] hover:underline"
-                      >Open in Google Maps</a>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
+              <!-- Video proof (inline controls + Expand) -->
               <div v-if="evidenceVideos.length">
                 <div class="flex items-center mb-4">
                   <span class="w-1 h-5 rounded-full bg-[#2952D9] mr-3"></span>
                   <h3 class="text-lg font-semibold text-[#0F1F4D]">Video proof</h3>
+                  <span class="ml-2 text-xs text-[#6B7A99]">({{ evidenceVideos.length }})</span>
                 </div>
-                <div class="space-y-3">
-                  <video
-                    v-for="(src, i) in evidenceVideos"
-                    :key="i"
-                    :src="src"
-                    controls
-                    preload="metadata"
-                    class="w-full max-h-72 rounded-2xl bg-black"
-                  ></video>
-                </div>
-              </div>
-
-              <!-- Enforcer signature (from the mobile app, shown for every ticket) -->
-              <div>
-                <div class="flex items-center mb-4">
-                  <span class="w-1 h-5 rounded-full bg-[#2952D9] mr-3"></span>
-                  <h3 class="text-lg font-semibold text-[#0F1F4D]">Enforcer signature</h3>
-                </div>
-                <div class="bg-[#F0F4FB] rounded-2xl p-6 flex flex-col items-center">
-                  <img
-                    v-if="record.enforcerSignature"
-                    :src="record.enforcerSignature"
-                    alt="Enforcer signature"
-                    class="max-h-32 object-contain bg-white rounded-xl px-6 py-3"
-                  />
-                  <div v-else class="text-sm text-[#9AA6C0]">No signature on file</div>
-                  <div class="mt-3 text-xs text-[#6B7A99]">{{ record.officer ?? 'N/A' }}</div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div v-for="(src, i) in evidenceVideos" :key="i" class="relative">
+                    <video
+                      :src="src"
+                      controls
+                      preload="metadata"
+                      class="w-full h-48 rounded-2xl bg-black object-contain"
+                    ></video>
+                    <button
+                      type="button"
+                      class="absolute top-2 right-2 px-3 py-1 rounded-lg bg-black/60 text-white text-xs font-semibold hover:bg-black/80 transition-colors"
+                      @click="zoomVideo = src"
+                    >
+                      Expand
+                    </button>
+                  </div>
                 </div>
               </div>
 
-              <!-- Violator signature (paid tickets) -->
-              <div v-if="record.paid">
-                <div class="flex items-center mb-4">
-                  <span class="w-1 h-5 rounded-full bg-[#2952D9] mr-3"></span>
-                  <h3 class="text-lg font-semibold text-[#0F1F4D]">Violator signature</h3>
+              <!-- Signatures (side by side when Paid / History) -->
+              <div class="grid gap-4" :class="record.paid ? 'grid-cols-2' : 'grid-cols-1'">
+                <!-- Enforcer signature (from the mobile app, shown for every ticket) -->
+                <div>
+                  <div class="flex items-center mb-4">
+                    <span class="w-1 h-5 rounded-full bg-[#2952D9] mr-3"></span>
+                    <h3 class="text-lg font-semibold text-[#0F1F4D]">Enforcer signature</h3>
+                  </div>
+                  <div class="bg-[#F0F4FB] rounded-2xl p-6 flex flex-col items-center h-[calc(100%-2.25rem)] justify-center">
+                    <img
+                      v-if="record.enforcerSignature"
+                      :src="record.enforcerSignature"
+                      alt="Enforcer signature"
+                      class="max-h-32 object-contain bg-white rounded-xl px-6 py-3 cursor-zoom-in"
+                      @click="zoomImage = record.enforcerSignature"
+                    />
+                    <div v-else class="text-sm text-[#9AA6C0]">No signature on file</div>
+                    <div class="mt-3 text-xs text-[#6B7A99]">{{ record.officer ?? 'N/A' }}</div>
+                  </div>
                 </div>
-                <div class="bg-[#F0F4FB] rounded-2xl p-6 flex flex-col items-center">
-                  <img
-                    v-if="violatorSignatureSrc"
-                    :src="violatorSignatureSrc"
-                    alt="Violator signature"
-                    class="max-h-32 object-contain bg-white rounded-xl px-6 py-3"
-                  />
-                  <div v-else class="text-sm text-[#9AA6C0]">No signature on file</div>
-                  <div class="mt-3 text-xs text-[#6B7A99]">{{ record.ownerName ?? 'N/A' }}</div>
+
+                <!-- Violator signature (paid tickets) -->
+                <div v-if="record.paid">
+                  <div class="flex items-center mb-4">
+                    <span class="w-1 h-5 rounded-full bg-[#2952D9] mr-3"></span>
+                    <h3 class="text-lg font-semibold text-[#0F1F4D]">Violator signature</h3>
+                  </div>
+                  <div class="bg-[#F0F4FB] rounded-2xl p-6 flex flex-col items-center h-[calc(100%-2.25rem)] justify-center">
+                    <img
+                      v-if="violatorSignatureSrc"
+                      :src="violatorSignatureSrc"
+                      alt="Violator signature"
+                      class="max-h-32 object-contain bg-white rounded-xl px-6 py-3 cursor-zoom-in"
+                      @click="zoomImage = violatorSignatureSrc"
+                    />
+                    <div v-else class="text-sm text-[#9AA6C0]">No signature on file</div>
+                    <div class="mt-3 text-xs text-[#6B7A99]">{{ record.ownerName ?? 'N/A' }}</div>
+                  </div>
                 </div>
               </div>
 
@@ -419,6 +401,32 @@
       </div>
     </Teleport>
 
+    <!-- Image viewer + video viewer -->
+    <Teleport to="body">
+      <div
+        v-if="zoomImage"
+        class="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-6 cursor-zoom-out"
+        @click="zoomImage = null"
+      >
+        <img :src="zoomImage" alt="Proof" class="max-w-full max-h-full rounded-2xl bg-white" />
+      </div>
+
+      <div
+        v-if="zoomVideo"
+        class="fixed inset-0 z-[70] flex items-center justify-center bg-black/85 p-6"
+        @click.self="zoomVideo = null"
+      >
+        <button
+          type="button"
+          class="absolute top-6 right-6 text-white/80 hover:text-white text-4xl leading-none"
+          @click="zoomVideo = null"
+        >
+          &times;
+        </button>
+        <video :src="zoomVideo" controls autoplay class="max-w-full max-h-full rounded-2xl bg-black"></video>
+      </div>
+    </Teleport>
+
     <!-- Success toast -->
     <Teleport to="body">
       <div
@@ -454,6 +462,10 @@ const errorMsg = ref('')
 const successMsg = ref('')
 const toastMsg = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | undefined
+
+// Media viewers
+const zoomImage = ref<string | null>(null)
+const zoomVideo = ref<string | null>(null)
 
 function showToast(message: string) {
   toastMsg.value = message
@@ -505,6 +517,7 @@ function toRecord(t: any) {
     id: t.id,
     txCode: t.transaction_code,
     plate: t.plate_number,
+    clampId: t.clamp_id || '—',
     vehicle: t.vehicle_type || '—',
     violation: t.violation || '—',
     fine: t.fine_amount,
@@ -527,7 +540,6 @@ function toRecord(t: any) {
     enforcerSignature: t.enforcer_signature || t.signature || '',
     images: t.images ?? [],
     videos: t.videos ?? [],
-    // photos/videos with the geotag saved by the mobile app
     evidence: t.evidence ?? [],
   }
 }
@@ -551,6 +563,7 @@ const filtered = computed(() => {
     (v) =>
       v.status === wanted &&
       ((v.plate_number ?? '').toLowerCase().includes(s) ||
+        (v.clamp_id ?? '').toLowerCase().includes(s) ||
         (v.transaction_code ?? '').toLowerCase().includes(s) ||
         (v.location ?? '').toLowerCase().includes(s))
   )
@@ -606,43 +619,6 @@ watch(totalPages, (t) => {
 const evidenceImages = computed<string[]>(() => record.value?.images ?? [])
 const evidenceVideos = computed<string[]>(() => record.value?.videos ?? [])
 
-// Photos/videos that carry a geotag saved by the mobile app
-const geoEvidence = computed<any[]>(() => {
-  const list = Array.isArray(record.value?.evidence) ? record.value.evidence : []
-  return list.filter(
-    (e: any) =>
-      e?.latitude != null &&
-      e?.longitude != null &&
-      Number.isFinite(Number(e.latitude)) &&
-      Number.isFinite(Number(e.longitude))
-  )
-})
-
-function mapsUrl(e: any) {
-  return `https://www.google.com/maps?q=${Number(e.latitude)},${Number(e.longitude)}`
-}
-
-// Plus Code like "XJ62+2V2" is not a readable address
-function looksLikePlusCode(s: string) {
-  return /^[23456789CFGHJMPQRVWX]{4,8}\+/i.test(s.trim())
-}
-
-function geoLabel(e: any) {
-  const addr = String(e?.address ?? '').trim()
-  if (addr && !looksLikePlusCode(addr)) return addr
-  return record.value?.location || 'Address unavailable'
-}
-
-function formatCaptured(value: any) {
-  if (!value) return 'N/A'
-  const d = new Date(value)
-  if (isNaN(d.getTime())) return String(value)
-  return d.toLocaleString('en-US', {
-    month: 'short', day: '2-digit', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  })
-}
-
 // Violator signature: URL, data URI, or raw base64
 const violatorSignatureSrc = computed<string>(() => {
   const raw: string = record.value?.violatorSignature ?? ''
@@ -653,6 +629,8 @@ const violatorSignatureSrc = computed<string>(() => {
 
 async function openRecord(row: any) {
   resetPayForm()
+  zoomImage.value = null
+  zoomVideo.value = null
   errorMsg.value = ''
   successMsg.value = ''
   record.value = null
@@ -672,6 +650,8 @@ async function openRecord(row: any) {
 function closeModal() {
   if (paying.value) return
   modalOpen.value = false
+  zoomImage.value = null
+  zoomVideo.value = null
   successMsg.value = ''
   resetPayForm()
 }

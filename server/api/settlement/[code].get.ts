@@ -1,3 +1,5 @@
+import { reverseGeocode } from '../../utils/reverseGeocode'
+
 export default defineEventHandler(async (event) => {
   const code = decodeURIComponent(getRouterParam(event, 'code') || '').trim()
   if (!code) {
